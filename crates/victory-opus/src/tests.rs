@@ -14,6 +14,8 @@ const SECONDS: usize = 2;
 enum Signal {
     Speech,
     Music,
+    /// A second of each, for the encoder to switch modes between.
+    Both,
 }
 
 /// Xorshift noise in -1..1.
@@ -140,6 +142,7 @@ impl Encoder {
         let kind = match signal {
             Signal::Speech => OPUS_SIGNAL_VOICE,
             Signal::Music => OPUS_SIGNAL_MUSIC,
+            Signal::Both => OPUS_AUTO,
         };
         // SAFETY: our state; each request takes one `opus_int32`.
         unsafe {
@@ -154,6 +157,14 @@ impl Encoder {
             if let Some(mode) = mode {
                 assert_eq!(
                     opus_encoder_ctl(st.as_ptr(), OPUS_SET_FORCE_MODE_REQUEST, mode),
+                    0
+                );
+            }
+            // Above wideband the encoder makes SILK hybrid.
+            if mode == Some(MODE_SILK_ONLY) {
+                let wide = OPUS_BANDWIDTH_WIDEBAND;
+                assert_eq!(
+                    opus_encoder_ctl(st.as_ptr(), OPUS_SET_MAX_BANDWIDTH_REQUEST, wide),
                     0
                 );
             }
@@ -256,7 +267,10 @@ fn stream(
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     for channels in [1, 2] {
-        let signals = [speech(channels), music(channels)];
+        let (speech, music) = (speech(channels), music(channels));
+        let half = speech.len() / 2;
+        let both = [&speech[..half], &music[half..]].concat();
+        let signals = [speech, music, both];
         let plan: [(Signal, Option<c_int>, i32, &[usize]); 5] = [
             (
                 Signal::Speech,
@@ -271,8 +285,8 @@ fn cases() -> Vec<Case> {
                 64_000,
                 &[120, 240, 480, 960, 1920],
             ),
-            (Signal::Speech, None, 24_000, &[960, 2880]),
-            (Signal::Music, None, 48_000, &[960]),
+            (Signal::Both, None, 24_000, &[960, 2880]),
+            (Signal::Both, None, 48_000, &[960]),
         ];
         for (signal, mode, bitrate, sizes) in plan {
             for &frames in sizes {
@@ -332,11 +346,17 @@ fn libopus_decodes_as_opus_pure() {
             case.packets.len(),
             modes
         );
+        // SILK is fixed point up to the output: the same samples.
+        if case.mode == Some(MODE_SILK_ONLY) {
+            assert_eq!(max, 0.0, "{}", case.name());
+        }
         worst = (worst.0.max(max), worst.1.min(snr));
     }
     println!("worst: max |d| {:.2e}, SNR {:.1} dB", worst.0, worst.1);
+    // Measured: at most 3e-7 (a few float steps) and 133 dB, release and
+    // debug, with and without x86-64-v3.
     assert!(
-        worst.0 < 1e-3 && worst.1 > 80.0,
+        worst.0 < 1e-6 && worst.1 > 120.0,
         "outputs differ: {worst:?}"
     );
 }

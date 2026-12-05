@@ -40,7 +40,10 @@ pub mod encoder {
     }
 
     pub const OPUS_APPLICATION_AUDIO: c_int = 2049;
+    pub const OPUS_AUTO: c_int = -1000;
     pub const OPUS_SET_BITRATE_REQUEST: c_int = 4002;
+    pub const OPUS_SET_MAX_BANDWIDTH_REQUEST: c_int = 4004;
+    pub const OPUS_BANDWIDTH_WIDEBAND: c_int = 1103;
     pub const OPUS_SET_SIGNAL_REQUEST: c_int = 4024;
     pub const OPUS_SIGNAL_VOICE: c_int = 3001;
     pub const OPUS_SIGNAL_MUSIC: c_int = 3002;
