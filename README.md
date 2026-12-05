@@ -1,3 +1,34 @@
+# VIctory xmem lab
+
+An experimental fork of [VIctory xmem](https://github.com/lobomfz/VIctory-xmem)
+(by lobomfz and contributors) for trying out performance work before it is
+proposed upstream. If you just want to play, use
+[VIctory xmem](https://github.com/lobomfz/VIctory-xmem) itself.
+
+> [!IMPORTANT]
+> **You need your own, legally obtained copy of the game.** This repository
+> contains source code only. It does not include, link to or help obtain any
+> game files, and it does not support pirated or otherwise unlawfully obtained
+> copies. Issues about such copies will be closed.
+
+> [!WARNING]
+> **Everything here is experimental.** Changes in this fork are trials: they
+> can and will change, regress or break, sometimes completely, at any moment
+> and without notice. Settings may be renamed or removed. Back up your saves,
+> and do not report problems seen only in this fork to the upstream project.
+
+## What this fork adds
+
+| Change | Setting | Status |
+|---|---|---|
+| The title's `Sleep(0)` yields can skip Wine's yield path: spin briefly, or really sleep so other threads get the core | `VICTORY_YIELD=wine` (default, unchanged), `spin[:<n>]`, `sleep:<us>` | Being measured |
+| Opus audio decodes into one buffer per connection instead of allocating per packet | none | Small cleanup |
+| CI builds and releases only when started by hand (Actions, "Run workflow") | none | Workflow from [upstream PR #521](https://github.com/lobomfz/VIctory-xmem/pull/521) by Luxuride, with automatic triggers removed |
+
+Everything below is the upstream README.
+
+---
+
 # VIctory xmem
 
 [VIctory](https://github.com/Marvisak/VIctory) on Linux with an AMD card.
