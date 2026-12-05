@@ -58,9 +58,21 @@ def cpu_time(pid):
         return -1
 
 
+def is_victory(pid):
+    """
+    @param pid process id
+
+    @returns {bool} whether the process runs victory.exe
+    """
+    try:
+        return "victory.exe" in open(f"/proc/{pid}/cmdline").read().lower()
+    except OSError:
+        return False
+
+
 def game_pid(scope):
     """
-    the busiest process in the scope: victory.exe
+    the busiest victory.exe process in the scope, the busiest one at all while it starts
 
     @param scope cgroup folder
 
@@ -70,7 +82,7 @@ def game_pid(scope):
         pids = [int(p) for p in open(f"{scope}/cgroup.procs").read().split()]
     except OSError:
         return None
-    return max(pids, key=cpu_time, default=None)
+    return max([p for p in pids if is_victory(p)] or pids, key=cpu_time, default=None)
 
 
 def schedstat(pid):

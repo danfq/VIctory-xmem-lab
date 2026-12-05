@@ -62,7 +62,7 @@ play *args:
         if [ "$a" = --measure ]; then measure=1; else settings+=("$a"); fi
     done
     if [ "$measure" = 1 ]; then
-        python3 -I "{{ justfile_directory() }}/tools/measure.py" "{{ root }}" --window {{ measure_window }} --since "$(date +%s)" &
+        python3 -I -u "{{ justfile_directory() }}/tools/measure.py" "{{ root }}" --window {{ measure_window }} --since "$(date +%s)" &
         measurer=$!
         # run.sh returns when the game is closed: then the summary is written
         trap 'kill -TERM $measurer 2>/dev/null; wait $measurer' EXIT
