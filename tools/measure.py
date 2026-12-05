@@ -277,7 +277,7 @@ def main():
         start = time.time()
         pid = game_pid(scope) if os.path.isdir(scope) else None
         before_threads = schedstat(pid) if pid else {}
-        after_threads = before_threads
+        after_threads = dict(before_threads)
         gpu = []
         while not STOP and time.time() - start < args.window:
             time.sleep(1)
@@ -286,10 +286,8 @@ def main():
                     gpu.append(int(open(busy).read()))
                 except (OSError, ValueError):
                     pass
-            # the last look before the game is gone counts
-            now = schedstat(pid) if pid else {}
-            if now:
-                after_threads = now
+            # a thread that ends keeps its last numbers, also when the whole game closes
+            after_threads.update(schedstat(pid) if pid else {})
             if not os.path.isdir(scope):
                 break
         end = time.time()
