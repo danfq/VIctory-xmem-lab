@@ -801,6 +801,7 @@ dependencies = [
  "victory-formats",
  "victory-gpu",
  "victory-loader",
+ "victory-opus",
  "victory-pe",
  "windows",
  "windows-core",

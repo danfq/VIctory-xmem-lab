@@ -11,9 +11,9 @@
 use std::alloc::Layout;
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
-use opus_pure::OpusDecoder;
+use victory_opus::{Backend, Decoder};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
@@ -45,9 +45,6 @@ const SIGNAL: u32 = 1;
 /// Connect options.
 const DEINTERLEAVED_OUTPUT: u32 = 4;
 const RESULT_EVENT: u32 = 8;
-
-/// The longest Opus packet duration at 48 kHz (120 ms).
-const MAX_FRAMES: usize = 5760;
 
 #[repr(C)]
 pub(crate) struct ConnectInput {
@@ -131,7 +128,7 @@ pub(crate) struct Connection {
 }
 
 struct State {
-    streams: Vec<Option<OpusDecoder>>,
+    streams: Vec<Option<Decoder>>,
     /// Results not yet dequeued, per stream.
     queued: Vec<u32>,
     results: VecDeque<ApuResult>,
@@ -141,6 +138,24 @@ struct State {
 
 fn lock(c: &Connection) -> std::sync::MutexGuard<'_, State> {
     c.state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The Opus decoder streams get: libopus, or opus-pure with
+/// `VICTORY_OPUS=pure`.
+fn backend() -> Backend {
+    static BACKEND: LazyLock<Backend> = LazyLock::new(|| {
+        let value = std::env::var("VICTORY_OPUS").unwrap_or_default();
+        let backend = Backend::parse(&value).unwrap_or_else(|| {
+            tracing::warn!(
+                value = value.trim(),
+                "VICTORY_OPUS: expected libopus or pure; using libopus"
+            );
+            Backend::Libopus
+        });
+        tracing::info!(?backend, "audio decoder: Opus backend");
+        backend
+    });
+    *BACKEND
 }
 
 pub(crate) extern "system" fn XApuConnect(
@@ -280,7 +295,7 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
             } else if !(1..=2).contains(&channels) {
                 E_INVALIDARG
             } else {
-                match OpusDecoder::new(48_000, channels as usize) {
+                match Decoder::new(backend(), channels as usize) {
                     Ok(d) => {
                         *decoder = Some(d);
                         S_OK
@@ -292,7 +307,7 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
         DEACTIVATE => *decoder = None,
         RESET => {
             if let Some(d) = decoder {
-                let _ = d.reset_state();
+                d.reset();
             }
         }
         NOTIFY => {}
@@ -322,7 +337,7 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
 
 /// Decodes one packet into the command's output buffer, keeping the frames
 /// from `first_frame` on, at most `frame_count` of them.
-fn process(decoder: &mut OpusDecoder, options: u32, command: &Process, result: &mut ApuResult) {
+fn process(decoder: &mut Decoder, options: u32, command: &Process, result: &mut ApuResult) {
     let channels = decoder.channels();
     let (input, input_length) = (command.input, command.input_length);
     let (output, output_length) = (command.output, command.output_length);
@@ -335,14 +350,11 @@ fn process(decoder: &mut OpusDecoder, options: u32, command: &Process, result: &
     }
     // SAFETY: the title's packet in its connection memory.
     let packet = unsafe { std::slice::from_raw_parts(input, input_length as usize) };
-    let mut pcm = vec![0f32; MAX_FRAMES * channels];
-    let decoded = match decoder.decode(packet, MAX_FRAMES, &mut pcm) {
-        Ok(n) => n,
-        Err(_) => {
-            result.error = BAD_PACKET;
-            return;
-        }
+    let Ok(pcm) = decoder.decode(packet) else {
+        result.error = BAD_PACKET;
+        return;
     };
+    let decoded = pcm.len() / channels;
     let first = (command.first_frame as usize).min(decoded);
     let frames = (decoded - first)
         .min(command.frame_count as usize)

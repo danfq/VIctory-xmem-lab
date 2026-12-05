@@ -49,6 +49,7 @@ Set `VICTORY_GAMERTAG` in `run.conf` to change the local display name returned b
 | `VICTORY_DUALSENSE_RUMBLE` | unset | 0, 1 | `0`: leaves the motors of either Sony controller alone. The name is historical; it applies to both |
 | `VICTORY_HAPTICS_GAIN_DB` | `8` | 0, 4, 8, 12, 14 | DualSense haptics gain in dB |
 | `MUTE` | unset | 0, 1 | `1`: no sound |
+| `VICTORY_OPUS` | `libopus` | libopus, pure | Opus audio decoder: the reference libopus, or opus-pure (pure Rust), used before it. Both give the same sound; libopus takes less CPU |
 
 ### Ray tracing, memory and paging
 

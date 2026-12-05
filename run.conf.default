@@ -376,6 +376,12 @@ VICTORY_HAPTICS_GAIN_DB=8
 # label: Mute sound
 MUTE=
 
+# Opus audio decoder: libopus (the reference library) or pure (opus-pure, in
+# Rust, used before it). Same sound; libopus takes less CPU.
+# choices: libopus|pure
+# label: Opus decoder
+VICTORY_OPUS=libopus
+
 # Skip the title's one-time movies; all: the looping menu backgrounds too.
 # choices: 1|all
 # label: Skip movies
