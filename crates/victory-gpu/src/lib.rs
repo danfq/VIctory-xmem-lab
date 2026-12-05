@@ -146,6 +146,20 @@ pub fn frames_begun() -> u64 {
     frame::current()
 }
 
+/// The title's zero-timeout `Sleep`s since the last frame-rate line, on a
+/// cache line of their own: the title's frame pacing yields some 20,000
+/// times a second.
+#[repr(align(64))]
+pub(crate) struct Yields(pub(crate) std::sync::atomic::AtomicU64);
+
+pub(crate) static TITLE_YIELDS: Yields = Yields(std::sync::atomic::AtomicU64::new(0));
+
+/// Counts a zero-timeout `Sleep` of the title (`victory-hle`'s `sleep`).
+#[inline]
+pub fn title_yielded() {
+    TITLE_YIELDS.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn two(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }

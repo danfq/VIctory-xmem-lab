@@ -637,6 +637,18 @@ fn card_clock_line(frames: f64, ms: f64) {
     );
 }
 
+/// The title's zero-timeout `Sleep`s a second, when it made any.
+fn yields_line(seconds: f64) {
+    let yields = crate::TITLE_YIELDS.0.swap(0, Ordering::Relaxed);
+    if yields > 0 && seconds > 0.0 {
+        tracing::info!(
+            target: "stats",
+            per_second = (yields as f64 / seconds).round(),
+            "title yields (Sleep(0))"
+        );
+    }
+}
+
 /// Of the preparing: title memory copies (microseconds, bytes) and texture
 /// refreshes (microseconds, bytes hashed), since the last frame-rate line.
 pub(crate) static PREPARING: [std::sync::atomic::AtomicU64; 4] = [
@@ -7894,6 +7906,7 @@ impl Meter {
             command_memory_line();
             crate::queue::behind_line(frames);
             card_clock_line(frames, ms);
+            yields_line(frames * ms / 1000.0);
             crate::framegen::direct_line(frames * ms / 1000.0);
             rec::line(frames);
             #[cfg(feature = "diagnostics")]
