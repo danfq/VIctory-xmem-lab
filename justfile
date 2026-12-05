@@ -62,6 +62,8 @@ play *args:
         if [ "$a" = --measure ]; then measure=1; else settings+=("$a"); fi
     done
     if [ "$measure" = 1 ]; then
+        # every present is logged so the measurer sees frame times, not only 5 s averages
+        settings=(VICTORY_PRESENT_TIMING=1 "${settings[@]}")
         python3 -I -u "{{ justfile_directory() }}/tools/measure.py" "{{ root }}" --window {{ measure_window }} --since "$(date +%s)" &
         measurer=$!
         # run.sh returns when the game is closed: then the summary is written

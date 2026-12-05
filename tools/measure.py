@@ -3,7 +3,9 @@
 measure a play run window by window until it ends
 
 per window: in-world fps and draws from the run log, gpu busy, how long the
-game waited for a free core and how the main thread did
+game waited for a free core and how the main thread did; with
+VICTORY_PRESENT_TIMING=1 also frame time percentiles, stutters and how even
+the shown frames are
 
 usage: measure.py ROOT [--window SECONDS] [--min-draws N]
 
@@ -146,6 +148,7 @@ class Log:
         self.offset = 0
         self.frames = []
         self.yields = []
+        self.presents = []
 
     def read(self):
         path = os.path.realpath(self.link)
@@ -159,7 +162,7 @@ class Log:
         except OSError:
             return
         for line in ANSI.sub("", text).splitlines():
-            if "stats: frame" not in line and "title yields" not in line:
+            if "stats: frame" not in line and "title yields" not in line and "present timing" not in line:
                 continue
             try:
                 at = datetime.fromisoformat(line.split()[0]).timestamp()
@@ -169,10 +172,57 @@ class Log:
             try:
                 if "stats: frame" in line:
                     self.frames.append((at, float(values["fps"]), float(values["draws"])))
+                elif "present timing" in line:
+                    # interval_us=Some(123) or None
+                    interval = re.search(r"\d+", values.get("interval_us", ""))
+                    self.presents.append(
+                        (at, values["kind"].strip('"'), int(interval.group()) / 1000 if interval else None)
+                    )
                 else:
                     self.yields.append((at, float(values["per_second"])))
             except (KeyError, ValueError):
                 continue
+
+
+def percentile(values, p):
+    """
+    @param values numbers
+    @param p percentile, 1 to 99
+
+    @returns {float} the value p percent of them stay under
+    """
+    if len(values) < 2:
+        return values[0]
+    return statistics.quantiles(values, n=100)[p - 1]
+
+
+def pacing(presents):
+    """
+    smoothness from the presents of one window
+
+    real frames are timed between their own presents, shown frames (generated ones too)
+    by the interval the game logs; gaps over a second are pauses and left out
+
+    @param presents (time, kind, interval ms) of the window
+
+    @returns {dict} frame time percentiles, stutters and how even the shown frames are
+    """
+    real = [p[0] for p in presents if p[1] in ("real", "proxy")]
+    frames = [(b - a) * 1000 for a, b in zip(real, real[1:]) if b - a < 1]
+    shown = [p[2] for p in presents if p[2] is not None and p[2] < 1000]
+    if len(frames) < 20 or len(shown) < 20:
+        return {}
+    p50 = percentile(frames, 50)
+    mean = statistics.mean(shown)
+    return {
+        "frame_ms_p50": p50,
+        "frame_ms_p99": percentile(frames, 99),
+        # a frame over twice the usual is felt as a hitch
+        "stutters": sum(f > 2 * p50 for f in frames),
+        "shown_fps": 1000 / mean,
+        "shown_ms_p99": percentile(shown, 99),
+        "shown_uneven_pct": 100 * statistics.pstdev(shown) / mean,
+    }
 
 
 def window_line(w):
@@ -195,6 +245,12 @@ def window_line(w):
     )
     if w.get("yields_per_s"):
         text += f"  Sleep(0) {w['yields_per_s']:.0f}/s"
+    if w.get("frame_ms_p50"):
+        text += (
+            f"\n    frames p50 {w['frame_ms_p50']:.0f} ms p99 {w['frame_ms_p99']:.0f} ms"
+            f"  {w['stutters']} stutters"
+            f"  shown {w['shown_fps']:.0f} fps p99 {w['shown_ms_p99']:.0f} ms uneven {w['shown_uneven_pct']:.0f}%"
+        )
     return text
 
 
@@ -216,7 +272,17 @@ def summary(windows, min_samples):
     samples = sum(w["samples"] for w in world)
     run = sum(w["cpu_s"] for w in world)
     wait = sum(w["core_wait_s"] for w in world)
-    return {
+    paced = [w for w in world if w.get("frame_ms_p50")]
+    smooth = {}
+    if paced:
+        smooth = {
+            "frame_ms_p50": statistics.mean(w["frame_ms_p50"] for w in paced),
+            "frame_ms_p99": statistics.mean(w["frame_ms_p99"] for w in paced),
+            "stutters_per_min": 60 * sum(w["stutters"] for w in paced) / sum(w["seconds"] for w in paced),
+            "shown_fps": statistics.mean(w["shown_fps"] for w in paced),
+            "shown_uneven_pct": statistics.mean(w["shown_uneven_pct"] for w in paced),
+        }
+    return smooth | {
         "windows": len(world),
         "fps": sum(w["fps"] * w["samples"] for w in world) / samples,
         "fps_min": min(w["fps_min"] for w in world),
@@ -338,6 +404,9 @@ def main():
             )
         if yields:
             w["yields_per_s"] = statistics.mean(yields)
+        if frames:
+            w.update(pacing([p for p in log.presents if start <= p[0] < end]))
+        log.presents = [p for p in log.presents if p[0] >= end]
         windows.append(w)
         line = window_line(w)
         print(f"measure: {line}")
@@ -358,6 +427,12 @@ def main():
             f" (sd {total['ms_per_1000_draws_sd']:.2f}), gpu {total['gpu_busy']:.0f}%"
             f", core wait {total['core_wait_pct']:.1f}%"
         )
+        if total.get("frame_ms_p50"):
+            lines.append(
+                f"smoothness: frames p50 {total['frame_ms_p50']:.0f} ms p99 {total['frame_ms_p99']:.0f} ms"
+                f", {total['stutters_per_min']:.1f} stutters/min"
+                f", shown {total['shown_fps']:.0f} fps uneven {total['shown_uneven_pct']:.0f}%"
+            )
     else:
         lines.append("in world: no full window, nothing to compare")
     if whole:
