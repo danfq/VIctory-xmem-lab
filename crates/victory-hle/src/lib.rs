@@ -105,7 +105,7 @@ mod tests {
     fn strict_policy_reports_missing() {
         let r = HleResolver::new(HostPolicy::none());
         assert_eq!(
-            r.classify("api-ms-win-core-synch-l1-1-0.dll", &name("Sleep")),
+            r.classify("api-ms-win-core-synch-l1-1-0.dll", &name("SetEvent")),
             None
         );
     }
@@ -115,7 +115,7 @@ mod tests {
     fn shared_api_sets_pass_through_to_host() {
         let r = HleResolver::default();
         assert_eq!(
-            r.classify("api-ms-win-core-synch-l1-2-0.dll", &name("Sleep")),
+            r.classify("api-ms-win-core-synch-l1-1-0.dll", &name("SetEvent")),
             Some(Provenance::Host)
         );
         // Console-only DLLs never pass through.
@@ -134,6 +134,11 @@ mod tests {
                 "api-ms-win-core-libraryloader-l1-2-0.dll",
                 &name("GetModuleHandleW")
             ),
+            Some(Provenance::Hle)
+        );
+        // The title's yields (`modules::sleep`).
+        assert_eq!(
+            r.classify("api-ms-win-core-synch-l1-2-0.dll", &name("Sleep")),
             Some(Provenance::Hle)
         );
     }

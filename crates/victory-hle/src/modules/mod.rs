@@ -30,6 +30,8 @@ pub(crate) mod media;
 #[cfg(windows)]
 pub(crate) mod net;
 pub(crate) mod rpcrt4;
+#[cfg(windows)]
+pub(crate) mod sleep;
 pub(crate) mod speech;
 pub(crate) mod storage;
 pub(crate) mod xasync;
@@ -71,6 +73,8 @@ pub(crate) fn all() -> Vec<HleModule> {
     #[cfg(windows)]
     all.push(net::module());
     all.push(rpcrt4::module());
+    #[cfg(windows)]
+    all.push(sleep::module());
     #[cfg(windows)]
     all.push(xmem::module());
     #[cfg(windows)]
