@@ -100,6 +100,20 @@ impl Libopus {
         // SAFETY: our state; the request takes no argument.
         unsafe { ffi::opus_decoder_ctl(self.0.as_ptr(), ffi::OPUS_RESET_STATE) };
     }
+
+    #[cfg(test)]
+    fn final_range(&mut self) -> u32 {
+        let mut range = 0u32;
+        // SAFETY: our state; the request writes one `opus_uint32`.
+        unsafe {
+            ffi::opus_decoder_ctl(
+                self.0.as_ptr(),
+                ffi::OPUS_GET_FINAL_RANGE_REQUEST,
+                &raw mut range,
+            )
+        };
+        range
+    }
 }
 
 impl Drop for Libopus {
@@ -180,4 +194,17 @@ impl Decoder {
             }
         }
     }
+
+    /// The range coder's state after the last packet, which matches the
+    /// encoder's only if every bit was read the same way.
+    #[cfg(test)]
+    fn final_range(&mut self) -> u32 {
+        match &mut self.inner {
+            Inner::Libopus(d) => d.final_range(),
+            Inner::Pure(d) => d.final_range(),
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;
