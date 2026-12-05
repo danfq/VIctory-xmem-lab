@@ -302,10 +302,11 @@ fn cases() -> Vec<Case> {
 /// A stream decoded: its samples, and each packet's frames and final range.
 fn decode(backend: Backend, case: &Case) -> (Vec<f32>, Vec<(usize, u32)>) {
     let mut decoder = Decoder::new(backend, case.channels).unwrap();
+    let mut buffer = vec![0.0; MAX_FRAMES * 2];
     let mut pcm = Vec::new();
     let mut packets = Vec::new();
     for packet in &case.packets {
-        let samples = decoder.decode(packet).unwrap();
+        let samples = decoder.decode(packet, &mut buffer).unwrap();
         let frames = samples.len() / case.channels;
         pcm.extend_from_slice(samples);
         packets.push((frames, decoder.final_range()));
@@ -385,14 +386,15 @@ fn reset_starts_the_stream_over() {
         (&celt, Backend::Libopus),
         (&celt, Backend::Pure),
     ] {
+        let mut pcm = vec![0.0; MAX_FRAMES * 2];
         let mut fresh = Decoder::new(backend, case.channels).unwrap();
-        let first = fresh.decode(&case.packets[0]).unwrap().to_vec();
+        let first = fresh.decode(&case.packets[0], &mut pcm).unwrap().to_vec();
         let mut used = Decoder::new(backend, case.channels).unwrap();
         for packet in &case.packets[..10] {
-            used.decode(packet).unwrap();
+            used.decode(packet, &mut pcm).unwrap();
         }
         used.reset();
-        let again = used.decode(&case.packets[0]).unwrap();
+        let again = used.decode(&case.packets[0], &mut pcm).unwrap();
         assert_eq!(again, first, "{} {backend:?}", case.name());
     }
 }
@@ -403,12 +405,23 @@ fn both_refuse_what_is_not_opus() {
         assert!(Decoder::new(backend, 0).is_err());
         assert!(Decoder::new(backend, 3).is_err());
         let mut decoder = Decoder::new(backend, 2).unwrap();
+        let mut pcm = vec![0.0; MAX_FRAMES * 2];
+        // Too little room for the longest packet.
+        let packet = [0xfc, 0xff, 0xfe];
+        let short = &mut pcm[..MAX_FRAMES];
+        assert!(decoder.decode(&packet, short).is_err(), "{backend:?}");
         // Two frames of equal size cannot share an odd number of bytes.
-        assert!(decoder.decode(&[0x01, 0xaa]).is_err(), "{backend:?}");
+        assert!(
+            decoder.decode(&[0x01, 0xaa], &mut pcm).is_err(),
+            "{backend:?}"
+        );
         // A frame count of zero.
-        assert!(decoder.decode(&[0x03, 0x00]).is_err(), "{backend:?}");
+        assert!(
+            decoder.decode(&[0x03, 0x00], &mut pcm).is_err(),
+            "{backend:?}"
+        );
         // Lost packets are not concealed here: the title sends none.
-        assert!(decoder.decode(&[]).is_err(), "{backend:?}");
+        assert!(decoder.decode(&[], &mut pcm).is_err(), "{backend:?}");
     }
     assert_eq!(Backend::parse(""), Some(Backend::Libopus));
     assert_eq!(Backend::parse(" LibOpus "), Some(Backend::Libopus));
@@ -428,10 +441,12 @@ fn decode_speed() {
         let mut best = f64::MAX;
         for _ in 0..3 {
             let started = std::time::Instant::now();
+            let mut pcm = vec![0.0; MAX_FRAMES * 2];
             for _ in 0..rounds {
                 let mut decoder = Decoder::new(backend, case.channels).unwrap();
                 for packet in &case.packets {
-                    std::hint::black_box(decoder.decode(std::hint::black_box(packet)).unwrap());
+                    let packet = std::hint::black_box(packet);
+                    std::hint::black_box(decoder.decode(packet, &mut pcm).unwrap());
                 }
             }
             best = best.min(started.elapsed().as_secs_f64() / rounds as f64);

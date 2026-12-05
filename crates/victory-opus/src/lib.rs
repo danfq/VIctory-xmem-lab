@@ -78,11 +78,13 @@ impl Libopus {
         }
     }
 
-    /// Decodes into `pcm` (`MAX_FRAMES` frames), returning the frames.
+    /// Decodes into `pcm` (exactly `MAX_FRAMES` frames), returning the
+    /// frames.
     fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error> {
         let len = i32::try_from(packet.len()).map_err(|_| Error("packet too long"))?;
         // SAFETY: our state; `packet` holds `len` bytes and `pcm` room for
-        // `MAX_FRAMES` frames of the state's channels.
+        // `MAX_FRAMES` frames of the state's channels (`Decoder::decode`
+        // cuts it to that).
         let frames = unsafe {
             ffi::opus_decode_float(
                 self.0.as_ptr(),
@@ -128,11 +130,10 @@ enum Inner {
     Pure(Box<opus_pure::OpusDecoder>),
 }
 
-/// One stream's decoder, with room for the longest packet's output.
+/// One stream's decoder.
 pub struct Decoder {
     inner: Inner,
     channels: usize,
-    pcm: Vec<f32>,
 }
 
 impl Decoder {
@@ -148,11 +149,7 @@ impl Decoder {
                     .map_err(|_| Error("bad argument"))?,
             )),
         };
-        Ok(Self {
-            inner,
-            channels,
-            pcm: vec![0.0; MAX_FRAMES * channels],
-        })
+        Ok(Self { inner, channels })
     }
 
     pub fn backend(&self) -> Backend {
@@ -166,23 +163,25 @@ impl Decoder {
         self.channels
     }
 
-    /// Decodes one packet, giving its samples (interleaved, a whole number
-    /// of frames). An empty packet, which would ask for concealment of a
-    /// lost one, is an error.
-    pub fn decode(&mut self, packet: &[u8]) -> Result<&[f32], Error> {
+    /// Decodes one packet into `pcm`, which has room for `MAX_FRAMES`
+    /// frames, giving the samples written (interleaved, a whole number of
+    /// frames). One buffer can serve many decoders. An empty packet, which
+    /// would ask for concealment of a lost one, is an error.
+    pub fn decode<'a>(&mut self, packet: &[u8], pcm: &'a mut [f32]) -> Result<&'a [f32], Error> {
         if packet.is_empty() {
             return Err(Error("empty packet"));
         }
+        let pcm = pcm
+            .get_mut(..MAX_FRAMES * self.channels)
+            .ok_or(Error("output buffer too small"))?;
         let frames = match &mut self.inner {
-            Inner::Libopus(d) => d.decode(packet, &mut self.pcm)?,
-            Inner::Pure(d) => d
-                .decode(packet, MAX_FRAMES, &mut self.pcm)
-                .map_err(|e| match e {
-                    opus_pure::Error::InvalidPacket(why) => Error(why),
-                    _ => Error("decode failed"),
-                })?,
+            Inner::Libopus(d) => d.decode(packet, pcm)?,
+            Inner::Pure(d) => d.decode(packet, MAX_FRAMES, pcm).map_err(|e| match e {
+                opus_pure::Error::InvalidPacket(why) => Error(why),
+                _ => Error("decode failed"),
+            })?,
         };
-        Ok(&self.pcm[..frames * self.channels])
+        Ok(&pcm[..frames * self.channels])
     }
 
     /// Forgets the stream so far (`OPUS_RESET_STATE`), as a new decoder.

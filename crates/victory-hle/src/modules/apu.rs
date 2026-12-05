@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::{LazyLock, Mutex};
 
-use victory_opus::{Backend, Decoder};
+use victory_opus::{Backend, Decoder, MAX_FRAMES};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
@@ -134,6 +134,8 @@ struct State {
     results: VecDeque<ApuResult>,
     commands: u32,
     dequeued: u32,
+    /// Where every stream decodes: the longest stereo packet.
+    pcm: Vec<f32>,
 }
 
 fn lock(c: &Connection) -> std::sync::MutexGuard<'_, State> {
@@ -225,6 +227,7 @@ pub(crate) extern "system" fn XApuConnect(
             results: VecDeque::new(),
             commands: 0,
             dequeued: 0,
+            pcm: vec![0.0; MAX_FRAMES * 2],
         }),
     });
     // SAFETY: checked non-null.
@@ -263,7 +266,8 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
     }
     // SAFETY: a connection from `XApuConnect`; every command starts with an id.
     let (connection, id) = unsafe { (&*handle, command.read_unaligned()) };
-    let mut state = lock(connection);
+    let mut guard = lock(connection);
+    let state = &mut *guard;
     let stream = id.stream as usize;
     if stream >= state.streams.len() {
         return INVALID_STREAM;
@@ -315,7 +319,7 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
             // SAFETY: a process command is this struct.
             let command = unsafe { command.cast::<Process>().read_unaligned() };
             match decoder {
-                Some(d) => process(d, connection.options, &command, &mut result),
+                Some(d) => process(d, &mut state.pcm, connection.options, &command, &mut result),
                 None => result.error = INVALID_STREAM,
             }
         }
@@ -335,9 +339,15 @@ pub(crate) extern "system" fn XApuEnqueueCommand(
     S_OK
 }
 
-/// Decodes one packet into the command's output buffer, keeping the frames
-/// from `first_frame` on, at most `frame_count` of them.
-fn process(decoder: &mut Decoder, options: u32, command: &Process, result: &mut ApuResult) {
+/// Decodes one packet (through `pcm`) into the command's output buffer,
+/// keeping the frames from `first_frame` on, at most `frame_count` of them.
+fn process(
+    decoder: &mut Decoder,
+    pcm: &mut [f32],
+    options: u32,
+    command: &Process,
+    result: &mut ApuResult,
+) {
     let channels = decoder.channels();
     let (input, input_length) = (command.input, command.input_length);
     let (output, output_length) = (command.output, command.output_length);
@@ -350,7 +360,7 @@ fn process(decoder: &mut Decoder, options: u32, command: &Process, result: &mut 
     }
     // SAFETY: the title's packet in its connection memory.
     let packet = unsafe { std::slice::from_raw_parts(input, input_length as usize) };
-    let Ok(pcm) = decoder.decode(packet) else {
+    let Ok(pcm) = decoder.decode(packet, pcm) else {
         result.error = BAD_PACKET;
         return;
     };
