@@ -1,7 +1,7 @@
 //! Builds the reference libopus (float, no DNN features) as a static library
 //! with `cc`, from the release tarball: fetched once into `OUT_DIR` with
-//! `curl` and checked against its SHA-256 before `tar` unpacks the four
-//! folders the library is made of. `VICTORY_LIBOPUS_SRC` names an unpacked
+//! `curl` and checked against its SHA-256 before `tar` unpacks the folders
+//! the library is made of and their source lists. `VICTORY_LIBOPUS_SRC` names an unpacked
 //! tree of the same release instead, for builds without network.
 //!
 //! The source lists come from the release's own `*_sources.mk`. On x86-64
@@ -16,7 +16,15 @@ use std::process::Command;
 const VERSION: &str = "1.6.1";
 /// From <https://downloads.xiph.org/releases/opus/SHA256SUMS.txt>.
 const SHA256: &str = "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1";
-const FOLDERS: [&str; 4] = ["celt", "silk", "src", "include"];
+const PARTS: [&str; 7] = [
+    "celt",
+    "silk",
+    "src",
+    "include",
+    "celt_sources.mk",
+    "silk_sources.mk",
+    "opus_sources.mk",
+];
 
 fn run(command: &mut Command) {
     let status = command
@@ -50,7 +58,7 @@ fn sources(out: &Path) -> PathBuf {
     }
     let dir = out.join(format!("opus-{VERSION}"));
     let done = dir.join(".unpacked");
-    if done.exists() {
+    if done.exists() && PARTS.iter().all(|p| dir.join(p).exists()) {
         return dir;
     }
     let tarball = out.join(format!("opus-{VERSION}.tar.gz"));
@@ -74,7 +82,7 @@ fn sources(out: &Path) -> PathBuf {
         .arg(&tarball)
         .arg("-C")
         .arg(out)
-        .args(FOLDERS.map(|f| format!("opus-{VERSION}/{f}"))));
+        .args(PARTS.map(|f| format!("opus-{VERSION}/{f}"))));
     std::fs::write(&done, "").expect("libopus: marking the tree unpacked");
     dir
 }
