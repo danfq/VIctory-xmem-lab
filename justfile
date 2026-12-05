@@ -9,9 +9,11 @@ fork := "lab"
 fork_repo := "danfq/VIctory-xmem-lab"
 jobs := env("JOBS", "6")
 patched_proton := env("HOME") / ".local/share/victory-proton/proton-cachyos-slr-yieldpatch"
+root := env("PLAY_ROOT", justfile_directory())
+measure_window := env("MEASURE_WINDOW", "60")
 
 # commits touching these are fork-only and never go into upstream pull requests
-fork_only := "justfile .github/workflows/build.yml xtask/src/policy.rs README.md"
+fork_only := "justfile tools/measure.py .github/workflows/build.yml xtask/src/policy.rs README.md"
 
 [doc("List the recipes")]
 default:
@@ -32,36 +34,66 @@ check:
     JOBS={{ jobs }} nice ./build.sh check
 
 # --- game ---
+# these run in `root`: the checkout with run.conf, local/ and a built victory.exe
+# play from another one with PLAY_ROOT=<path> or `just root=<path> play`
 
 [doc("Translate the game's shaders that are not in the cache yet")]
 shaders:
-    ./run.sh shaders
+    {{ root }}/run.sh shaders
 
 [confirm("Delete all translated shaders (local/cache/shaders) and translate them again? This takes a while.")]
 [doc("Delete the translated shaders and translate them all again")]
 shaders-rebuild:
-    rm -rf local/cache/shaders
-    ./run.sh shaders
+    rm -rf {{ root }}/local/cache/shaders
+    {{ root }}/run.sh shaders
 
 [doc("Prepare the pipelines used so far, so they do not stutter in game")]
 warm:
-    ./run.sh warm
+    {{ root }}/run.sh warm
 
-[doc("Play; settings go after, e.g. `just play VICTORY_YIELD=spin`")]
-play *settings:
-    ./run.sh play {{ settings }}
+[doc("Play; settings go after, e.g. `just play VICTORY_YIELD=spin`; --measure records the run in local/measure")]
+[positional-arguments]
+play *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    measure=0
+    settings=()
+    for a in "$@"; do
+        if [ "$a" = --measure ]; then measure=1; else settings+=("$a"); fi
+    done
+    if [ "$measure" = 1 ]; then
+        python3 -I "{{ justfile_directory() }}/tools/measure.py" "{{ root }}" --window {{ measure_window }} --since "$(date +%s)" &
+        measurer=$!
+        # run.sh returns when the game is closed: then the summary is written
+        trap 'kill -TERM $measurer 2>/dev/null; wait $measurer' EXIT
+    fi
+    "{{ root }}/run.sh" play "${settings[@]}"
 
 [doc("Play with the patched Wine copy (NtYieldExecution without the getrusage pair)")]
-play-patched-wine *settings:
-    PROTON={{ patched_proton }} ./run.sh play {{ settings }}
+[positional-arguments]
+play-patched-wine *args:
+    PROTON={{ patched_proton }} {{ just_executable() }} --justfile {{ justfile() }} root={{ root }} play "$@"
 
 [doc("Summarize a run's in-world frame rate (default: the latest run)")]
 fps log="":
-    tools/session-fps.sh {{ log }}
+    {{ root }}/tools/session-fps.sh {{ log }}
+
+[doc("Show the latest measured runs, newest first")]
+measures count="5":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    runs=("{{ root }}"/local/measure/*.txt)
+    [ ${#runs[@]} -gt 0 ] || { echo "No measured runs yet: play with \`just play --measure\`."; exit 0; }
+    ls -t "${runs[@]}" | head -n {{ count }} | while read -r f; do
+        sed -n '1,/^$/p' "$f" | grep -E '^(run|wine)|VICTORY_(YIELD|FRAME|LATE|FSR)' || true
+        grep -E '^(in world|whole run)' "$f" || echo "(still running, or nothing in world yet)"
+        echo
+    done
 
 [doc("Follow the latest run log")]
 log:
-    tail -f local/run/last.log
+    tail -f {{ root }}/local/run/last.log
 
 # --- git and releases ---
 
