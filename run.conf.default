@@ -377,7 +377,7 @@ VICTORY_HAPTICS_GAIN_DB=8
 MUTE=
 
 # Opus audio decoder: libopus (the reference library) or pure (opus-pure, in
-# Rust, used before it). Same sound; libopus takes less CPU.
+# Rust, used before it). Same sound, about the same CPU.
 # choices: libopus|pure
 # label: Opus decoder
 VICTORY_OPUS=libopus

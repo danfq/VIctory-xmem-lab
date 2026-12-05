@@ -4,7 +4,8 @@
 //!
 //! Both decode to 48 kHz float PCM, interleaved. They read the same bits
 //! from a packet (the tests check each packet's final range coder state) and
-//! differ only by float rounding; libopus takes a fraction of the time.
+//! differ only by float rounding. They also cost about the same: libopus is
+//! some 15% quicker on CELT and 20% slower on SILK (`decode_speed`).
 
 mod ffi;
 
