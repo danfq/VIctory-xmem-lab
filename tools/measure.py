@@ -207,7 +207,10 @@ def summary(windows, min_samples):
 
     @returns {dict | None} summary
     """
-    world = [w for w in windows if w["samples"] >= min_samples]
+    # while the game boots there is no title main thread yet, only loading frames
+    world = [
+        w for w in windows if w["samples"] >= min_samples and w["main_thread"].startswith("title-m")
+    ]
     if not world:
         return None
     samples = sum(w["samples"] for w in world)
