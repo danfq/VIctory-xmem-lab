@@ -18,6 +18,7 @@ choices or the accepted range.
 | `VICTORY_FULLSCREEN_RES` | unset | Same sizes as `VICTORY_OUTPUT` | Fullscreen size, if not the screen's |
 | `VICTORY_PILLARBOX` | unset | 0, 1 | With `VICTORY_FULLSCREEN=1`, black bars on non-16:9 screens. Uses a little more VRAM |
 | `VICTORY_FRAME_INTERVAL_MS` | unset | 0, 16.667, 20, 33.333, 50, 100 | Frame interval in ms: 16.667 is 60 fps, 33.333 is 30 fps, 0 is no wait. Unset follows the title |
+| `VICTORY_YIELD` | `wine` | wine, spin, `spin:<n>`, `sleep:<us>` (or `spin-<n>`, `sleep-<us>`, as the menu writes them) | What the title's `Sleep(0)` does; its frame pacing calls it some 20,000 times a second. `wine`: Wine's yield, three system calls. `spin`: 64 pause instructions (`spin:<n>`: 1 to 10000), no system call; the core stays the title's. `sleep:<us>`: a real sleep of 1 to 1000 microseconds (Linux adds its timer slack, 50 us by default), leaving the core to other threads. Other timeouts are not changed. The `title yields` stats line counts the calls. Experimental |
 
 ### Upscaling and frame generation
 
