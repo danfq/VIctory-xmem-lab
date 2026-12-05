@@ -203,6 +203,14 @@ VICTORY_KILL_CONTINUE=
 # label: Frame rate limit
 VICTORY_FRAME_INTERVAL_MS=
 
+# What the title's Sleep(0) does; its frame pacing calls it some 20,000 times
+# a second. wine: Wine's yield (three system calls); spin: a short pause loop,
+# no system call; sleep-<us>: a real sleep of that many microseconds, leaving
+# the core to other threads. Experimental.
+# choices: wine|spin|sleep-20|sleep-100
+# label: Title yield (Sleep 0)
+VICTORY_YIELD=wine
+
 # Series X streaming heap in MiB (the title's own: 6236). 3977 is Series S's
 # size: less RAM, for PCs with 16 GB, but Series X may count on the larger heap
 # (more streaming, possible issues).
