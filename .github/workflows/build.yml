@@ -1,0 +1,147 @@
+# from upstream pr #521 (Luxuride), with the automatic triggers removed:
+# builds and releases only run when started by hand (actions > run workflow)
+name: AppImage Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a pre-release with the built files
+        type: boolean
+        default: false
+      tag:
+        description: Release tag, needed when publishing (for example v0.1.0-lab.1)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build victory.exe
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      # The version and components pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --locked -p victory
+      - name: Upload victory.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: victory-windows-x86_64
+          path: target/release/victory.exe
+          if-no-files-found: error
+
+  appimage:
+    name: Package AppImage
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download victory.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: victory-windows-x86_64
+          path: AppDir/usr/bin
+
+      - name: Prepare AppDir
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/icons/hicolor/scalable/apps
+
+          cat <<'EOF' > AppDir/AppRun
+          #!/usr/bin/env bash
+          set -euo pipefail
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mmdevapi=b;d3d12,d3d12core,dxgi=n;d3dcompiler_47=n,b;winemenubuilder.exe=d}"
+          exec "${WINE_BIN:-wine}" "$HERE/usr/bin/victory.exe" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+          cat <<'EOF' > AppDir/victory.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=VIctory
+          Comment=VIctory compatibility layer
+          Exec=AppRun
+          Icon=victory
+          Categories=Game;Emulator;
+          Terminal=true
+          EOF
+
+          cat <<'EOF' > AppDir/victory.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+            <rect width="128" height="128" rx="24" fill="#18181b"/>
+            <text x="64" y="84" font-family="sans-serif" font-size="64" font-weight="bold" text-anchor="middle" fill="#f4f4f5">V</text>
+          </svg>
+          EOF
+          cp AppDir/victory.svg AppDir/usr/share/icons/hicolor/scalable/apps/victory.svg
+
+      - name: Download appimagetool
+        run: |
+          curl -fsSL -o appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+
+      - name: Build AppImage
+        run: |
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir VIctory-x86_64.AppImage
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VIctory-x86_64.AppImage
+          path: VIctory-x86_64.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: [build, appimage]
+    if: ${{ inputs.release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then
+            echo "::error::a release needs a tag (the tag input)"
+            exit 1
+          fi
+
+      - name: Download victory.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: victory-windows-x86_64
+          path: release-assets
+
+      - name: Download AppImage
+        uses: actions/download-artifact@v4
+        with:
+          name: VIctory-x86_64.AppImage
+          path: release-assets
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ inputs.tag }}
+          prerelease: true
+          files: |
+            release-assets/victory.exe
+            release-assets/VIctory-x86_64.AppImage
