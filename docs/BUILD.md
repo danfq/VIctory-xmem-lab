@@ -69,6 +69,9 @@ Proton is auto-detected unless `USE_SYSTEM_WINE=1`. `PROTON=` overrides the dete
 - Builds the Windows target `x86_64-pc-windows-msvc` with `clang-cl`, `lld-link`,
   `llvm-lib` and the xwin Windows SDK.
 - Uses `-C target-cpu=x86-64-v3`.
+- Builds libopus `1.6.1` for the audio decoder with `cc`. The first build
+  fetches its release tarball with `curl` and checks its SHA-256;
+  `VICTORY_LIBOPUS_SRC=<path>` builds from an unpacked copy instead.
 - Runs under `systemd-run --user` with a memory cap and `nice`.
 - Default build timeout: 1800 seconds.
 - `PROFILE=diag` builds the diagnostics profile.

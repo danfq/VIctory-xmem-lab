@@ -824,6 +824,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "victory-opus"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "opus-pure",
+]
+
+[[package]]
 name = "victory-pe"
 version = "0.1.0"
 dependencies = [
