@@ -175,8 +175,13 @@ class Log:
                 elif "present timing" in line:
                     # interval_us=Some(123) or None
                     interval = re.search(r"\d+", values.get("interval_us", ""))
+                    # the swap chain's statistics: presents since the screen last changed and the time between
+                    # the changes in 100 ns ticks, both None while the screen shows the same frame
+                    count = re.search(r"\d+", values.get("displayed", ""))
+                    ticks = re.search(r"\d+", values.get("display_interval_qpc", ""))
+                    screen = (int(count.group()), int(ticks.group()) / 1e4) if count and ticks else None
                     self.presents.append(
-                        (at, values["kind"].strip('"'), int(interval.group()) / 1000 if interval else None)
+                        (at, values["kind"].strip('"'), int(interval.group()) / 1000 if interval else None, screen)
                     )
                 else:
                     self.yields.append((at, float(values["per_second"])))
@@ -200,12 +205,13 @@ def pacing(presents):
     """
     smoothness from the presents of one window
 
-    real frames are timed between their own presents, shown frames (generated ones too)
-    by the interval the game logs; gaps over a second are pauses and left out
+    real frames are timed between their own presents, presented frames (generated ones too)
+    by the interval the game logs, and what reached the screen by the swap chain's statistics;
+    gaps over a second are pauses and left out
 
-    @param presents (time, kind, interval ms) of the window
+    @param presents (time, kind, interval ms, screen) of the window
 
-    @returns {dict} frame time percentiles, stutters and how even the shown frames are
+    @returns {dict} frame time percentiles, stutters, how even the presents are and what the screen showed
     """
     real = [p[0] for p in presents if p[1] in ("real", "proxy")]
     frames = [(b - a) * 1000 for a, b in zip(real, real[1:]) if b - a < 1]
@@ -214,7 +220,7 @@ def pacing(presents):
         return {}
     p50 = percentile(frames, 50)
     mean = statistics.mean(shown)
-    return {
+    result = {
         "frame_ms_p50": p50,
         "frame_ms_p99": percentile(frames, 99),
         # a frame over twice the usual is felt as a hitch
@@ -223,6 +229,16 @@ def pacing(presents):
         "shown_ms_p99": percentile(shown, 99),
         "shown_uneven_pct": 100 * statistics.pstdev(shown) / mean,
     }
+    screen = [p[3] for p in presents if p[3] and p[3][1] < 1000]
+    if len(screen) >= 20:
+        changes = [s[1] for s in screen]
+        result |= {
+            "screen_fps": 1000 / statistics.mean(changes),
+            "screen_ms_p99": percentile(changes, 99),
+            # presents a later one replaced before the screen showed them
+            "replaced_pct": 100 * sum(s[0] - 1 for s in screen) / sum(s[0] for s in screen),
+        }
+    return result
 
 
 def window_line(w):
@@ -249,7 +265,12 @@ def window_line(w):
         text += (
             f"\n    frames p50 {w['frame_ms_p50']:.0f} ms p99 {w['frame_ms_p99']:.0f} ms"
             f"  {w['stutters']} stutters"
-            f"  shown {w['shown_fps']:.0f} fps p99 {w['shown_ms_p99']:.0f} ms uneven {w['shown_uneven_pct']:.0f}%"
+            f"  presented {w['shown_fps']:.0f} fps p99 {w['shown_ms_p99']:.0f} ms uneven {w['shown_uneven_pct']:.0f}%"
+        )
+    if w.get("screen_fps"):
+        text += (
+            f"  on screen {w['screen_fps']:.0f} fps p99 {w['screen_ms_p99']:.0f} ms"
+            f" ({w['replaced_pct']:.0f}% replaced unseen)"
         )
     return text
 
@@ -282,6 +303,13 @@ def summary(windows, min_samples):
             "shown_fps": statistics.mean(w["shown_fps"] for w in paced),
             "shown_uneven_pct": statistics.mean(w["shown_uneven_pct"] for w in paced),
         }
+        screened = [w for w in paced if w.get("screen_fps")]
+        if screened:
+            smooth |= {
+                "screen_fps": statistics.mean(w["screen_fps"] for w in screened),
+                "screen_ms_p99": statistics.mean(w["screen_ms_p99"] for w in screened),
+                "replaced_pct": statistics.mean(w["replaced_pct"] for w in screened),
+            }
     return smooth | {
         "windows": len(world),
         "fps": sum(w["fps"] * w["samples"] for w in world) / samples,
@@ -431,7 +459,13 @@ def main():
             lines.append(
                 f"smoothness: frames p50 {total['frame_ms_p50']:.0f} ms p99 {total['frame_ms_p99']:.0f} ms"
                 f", {total['stutters_per_min']:.1f} stutters/min"
-                f", shown {total['shown_fps']:.0f} fps uneven {total['shown_uneven_pct']:.0f}%"
+                f", presented {total['shown_fps']:.0f} fps uneven {total['shown_uneven_pct']:.0f}%"
+                + (
+                    f", on screen {total['screen_fps']:.0f} fps p99 {total['screen_ms_p99']:.0f} ms"
+                    f" ({total['replaced_pct']:.0f}% replaced unseen)"
+                    if total.get("screen_fps")
+                    else ""
+                )
             )
     else:
         lines.append("in world: no full window, nothing to compare")
